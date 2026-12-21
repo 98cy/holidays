@@ -3,11 +3,15 @@
 """生成「国内外节假日」iOS 订阅日历 (holidays.ics)
 
 内容（2026–2027）：
+  - 生日（每年阳历 10 月 18 日 + 农历八月廿八）
+  - 中国二十四节气（标题直接是节气名，详情含交节时间与简介）
   - 中国法定节假日 & 调休上班（holiday-cn / 国务院办公厅）
-  - 中国二十四节气（精确到分钟，北京时间）
-  - 中国传统节日（除夕、元宵、龙抬头、寒食、上巳、七夕、中元、重阳、寒衣、下元、腊八、小年）
-  - 中国公历节日 / 纪念日（妇女节、青年节、教师节…）
-  - 国外知名节日（情人节、复活节、母亲节、父亲节、万圣节、感恩节、黑色星期五、平安夜、圣诞节、愚人节）
+  - 中国传统节日（除夕、小年、腊八、元宵、龙抬头、寒食、上巳、七夕、中元、重阳、寒衣、下元）
+  - 中国节日 / 纪念日（妇女节、植树节、3·15、青年节、儿童节、建党节、建军节、教师节、烈士纪念日、国家宪法日、国家公祭日）
+  - 国外知名节日（情人节、愚人节、复活节、母亲节、父亲节、万圣节、感恩节、黑色星期五、平安夜、圣诞节）
+
+同一天多个条目会合并成一条，顺序：
+  生日 → 二十四节气 → 中国法定节假日 → 中国传统节日 → 中国节日/纪念日 → 国外知名节日
 
 依赖：pip install lunar_python
 用法：python3 gen_holiday_ics.py
@@ -17,6 +21,15 @@ import json, os, hashlib, datetime, urllib.request
 YEARS = ["2026", "2027"]
 START = datetime.date(int(YEARS[0]), 1, 1)
 END = datetime.date(int(YEARS[-1]), 12, 31)
+
+CAT_ORDER = ["生日", "中国·二十四节气", "中国·法定节假日", "中国·传统节日",
+             "中国·节日/纪念日", "国外·知名节日"]
+
+# ---------- 生日 ----------
+BIRTHDAYS = [
+    ("solar", 10, 18, "生日", "阳历生日：每年 10 月 18 日"),
+    ("lunar", 8, 28, "生日（农历八月廿八）", "农历生日：每年农历八月廿八"),
+]
 
 # ---------- 二十四节气 ----------
 JIEQI_ORDER = ["立春", "雨水", "惊蛰", "春分", "清明", "谷雨", "立夏", "小满",
@@ -33,8 +46,9 @@ JIEQI_DESC = {
     "冬至": "北半球白昼最短的一天", "小寒": "天气开始寒冷", "大寒": "一年中最冷的时期",
 }
 
-# ---------- 中国传统节日（来自 lunar_python 的 getFestivals） ----------
+# ---------- 中国传统节日 ----------
 TRAD_FEST = {
+    "人日": ("人日（正月初七）", "传说女娲第七日造人，是“人的生日”，吃七宝羹、登高赋诗"),
     "除夕": ("除夕", "农历年的最后一天，辞旧迎新、阖家守岁"),
     "春节": ("春节（正月初一）", "农历新年，中国最重要的传统节日"),
     "元宵节": ("元宵节（正月十五）", "赏花灯、吃元宵，春节年俗的收尾"),
@@ -51,22 +65,42 @@ TRAD_FEST = {
     "腊八节": ("腊八节（腊月初八）", "喝腊八粥，拉开过年的序幕"),
     "祭灶日": ("小年（腊月廿四）", "祭灶王、扫尘，南方小年多在腊月廿四（北方腊月廿三）"),
 }
-# 法定假期已有同名标题的传统节日，不再重复添加
+# 法定假期已有同名的传统节日，不再重复添加
 SKIP_TRAD_DUP = {"春节", "端午节", "中秋节"}
 
-# ---------- 中国公历节日 / 纪念日 ----------
+# ---------- 中国节日 / 纪念日 ----------
 CN_OBSERVANCES = [
+    ("01-10", "中国人民警察节", "中国人民警察节（1·10）"),
+    ("03-05", "学雷锋纪念日", "学雷锋纪念日（3·5）"),
     ("03-08", "妇女节", "国际劳动妇女节（妇女放假半天）"),
     ("03-12", "植树节", "中国植树节"),
     ("03-15", "消费者权益日", "国际消费者权益日（3·15）"),
+    ("04-15", "全民国家安全教育日", "全民国家安全教育日（4·15）"),
+    ("04-24", "中国航天日", "中国航天日（4·24）"),
     ("05-04", "青年节", "五四青年节（14–28 周岁青年放假半天）"),
+    ("05-12", "护士节", "国际护士节（5·12）"),
+    ("05-12", "全国防灾减灾日", "全国防灾减灾日（5·12）"),
     ("06-01", "儿童节", "六一国际儿童节（不满 14 周岁儿童放假 1 天）"),
+    ("06-06", "全国爱眼日", "全国爱眼日（6·6）"),
+    ("06-25", "全国土地日", "全国土地日（6·25）"),
     ("07-01", "建党节", "中国共产党成立纪念日"),
+    ("07-01", "香港回归纪念日", "香港回归祖国纪念日（1997-07-01）"),
+    ("07-11", "中国航海日", "中国航海日（7·11）"),
     ("08-01", "建军节", "中国人民解放军建军纪念日（现役军人放假半天）"),
+    ("08-15", "全国生态日", "全国生态日（8·15）"),
+    ("08-19", "中国医师节", "中国医师节（8·19）"),
+    ("09-03", "抗战胜利纪念日", "中国人民抗日战争胜利纪念日（9·3）"),
     ("09-10", "教师节", "中国教师节"),
+    ("09-18", "九一八事变纪念日", "九一八事变纪念日（9·18，勿忘国耻）"),
+    ("09-20", "全国爱牙日", "全国爱牙日（9·20）"),
     ("09-30", "烈士纪念日", "中国烈士纪念日"),
+    ("10-25", "抗美援朝纪念日", "中国人民志愿军抗美援朝出国作战纪念日（10·25）"),
+    ("11-08", "中国记者节", "中国记者节（11·8）"),
+    ("11-09", "全国消防日", "全国消防日（11·9）"),
+    ("12-02", "全国交通安全日", "全国交通安全日（12·2）"),
     ("12-04", "国家宪法日", "12·4 国家宪法日"),
     ("12-13", "国家公祭日", "南京大屠杀死难者国家公祭日"),
+    ("12-20", "澳门回归纪念日", "澳门回归祖国纪念日（1999-12-20）"),
 ]
 
 # ---------- 国外知名节日 ----------
@@ -75,7 +109,7 @@ FIXED_FOREIGN = [
     ("04-01", "愚人节", "April Fools' Day"),
     ("10-31", "万圣节", "Halloween，万圣节前夜"),
     ("12-24", "平安夜", "Christmas Eve"),
-    ("12-25", "圣诞节", "Christmas Day，基督教与西方最重要的节日"),
+    ("12-25", "圣诞节", "Christmas Day，西方最重要的节日之一"),
 ]
 
 
@@ -107,30 +141,6 @@ def fold(line):
     return "\r\n".join(out)
 
 
-def uid(kind, key):
-    h = hashlib.md5(key.encode("utf-8")).hexdigest()[:16]
-    return f"{kind}-{h}@minis-holidays"
-
-
-STAMP = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-
-
-def vevent(uid_str, d0, d1, summary, description, categories):
-    lines = [
-        "BEGIN:VEVENT",
-        f"UID:{uid_str}",
-        f"DTSTAMP:{STAMP}",
-        f"DTSTART;VALUE=DATE:{d0.strftime('%Y%m%d')}",
-        f"DTEND;VALUE=DATE:{d1.strftime('%Y%m%d')}",
-        f"SUMMARY:{ics_escape(summary)}",
-        f"DESCRIPTION:{ics_escape(description)}",
-        f"CATEGORIES:{ics_escape(categories)}",
-        "TRANSP:TRANSPARENT",
-        "END:VEVENT",
-    ]
-    return lines
-
-
 def nth_weekday(year, month, weekday, n):
     """某月第 n 个星期几（weekday: Mon=0 … Sun=6）"""
     d = datetime.date(year, month, 1)
@@ -150,15 +160,43 @@ def easter(year):
     return datetime.date(year, month, day)
 
 
-def add_event(events, seen, kind, key, d0, days, summary, desc, cat):
-    if key in seen:
+# 每个条目收集为 dict：{date, summary, desc, cat}
+ITEMS = []
+SEEN = set()
+
+
+def add_item(key, d0, summary, desc, cat):
+    if key in SEEN:
         return
-    seen.add(key)
-    d1 = d0 + datetime.timedelta(days=days)
-    events.append((d0, days, vevent(uid(kind, key), d0, d1, summary, desc, cat)))
+    SEEN.add(key)
+    ITEMS.append({"date": d0, "summary": summary, "desc": desc, "cat": cat})
 
 
-def build_cn_statutory(events, seen):
+# ---------- 各分类构建 ----------
+
+def build_birthdays():
+    from lunar_python import Lunar
+    for kind, m, d, name, desc in BIRTHDAYS:
+        if kind == "solar":
+            for y in YEARS:
+                d0 = datetime.date(int(y), m, d)
+                add_item(f"bday-{d0.isoformat()}-{kind}", d0, name,
+                         f"{desc}\n公历：{d0.year} 年 {d0.month} 月 {d0.day} 日", "生日")
+        else:
+            for ly in range(int(YEARS[0]) - 1, int(YEARS[-1]) + 2):
+                try:
+                    s = Lunar.fromYmd(ly, m, d).getSolar()
+                    d0 = datetime.date(s.getYear(), s.getMonth(), s.getDay())
+                except Exception:
+                    continue
+                if START <= d0 <= END:
+                    add_item(f"bday-{d0.isoformat()}-{kind}", d0, name,
+                             f"{desc}\n农历：{ly} 年八月廿八 → 公历 {d0.year} 年 {d0.month} 月 {d0.day} 日",
+                             "生日")
+
+
+def build_cn_statutory():
+    """法定节假日按天展开（便于同日合并），并保留假期第几天说明"""
     for y in YEARS:
         days = json.load(open(f"{y}.json", encoding="utf-8"))["days"]
         i = 0
@@ -166,10 +204,10 @@ def build_cn_statutory(events, seen):
             cur = days[i]
             d0 = datetime.date.fromisoformat(cur["date"])
             if not cur["isOffDay"]:
-                add_event(events, seen, "cn-work", f"cn-work-{cur['date']}-{cur['name']}",
-                          d0, 1, f"【调休上班】{cur['name']}",
-                          f"中国法定节假日调休安排：{cur['name']}调休补班，记得上班。\n来源：国务院办公厅 {y} 年部分节假日安排",
-                          "中国·法定节假日")
+                add_item(f"cn-work-{cur['date']}-{cur['name']}", d0,
+                         f"【调休上班】{cur['name']}",
+                         f"中国法定节假日调休安排：{cur['name']}调休补班，记得上班。\n来源：国务院办公厅 {y} 年部分节假日安排",
+                         "中国·法定节假日")
                 i += 1
                 continue
             j = i
@@ -179,29 +217,29 @@ def build_cn_statutory(events, seen):
                    == datetime.date.fromisoformat(days[j]["date"]) + datetime.timedelta(days=1)):
                 j += 1
             start = datetime.date.fromisoformat(days[i]["date"])
-            end = datetime.date.fromisoformat(days[j]["date"]) + datetime.timedelta(days=1)
-            n = (end - start).days
-            summary = f"{cur['name']}假期 · {n}天" if n > 1 else f"{cur['name']}假期"
-            desc = (f"中国法定节假日：{cur['name']}放假 {n} 天"
-                    f"（{start.month}/{start.day}–{(end - datetime.timedelta(days=1)).month}/{(end - datetime.timedelta(days=1)).day}）"
-                    f"\n来源：国务院办公厅 {y} 年部分节假日安排")
-            add_event(events, seen, "cn-off", f"cn-off-{start.isoformat()}-{cur['name']}",
-                      start, n, summary, desc, "中国·法定节假日")
+            end = datetime.date.fromisoformat(days[j]["date"])
+            n = (end - start).days + 1
+            for k in range(n):
+                dk = start + datetime.timedelta(days=k)
+                desc = (f"中国法定节假日：{cur['name']}放假 {n} 天"
+                        f"（{start.month}/{start.day}–{end.month}/{end.day}）")
+                if n > 1:
+                    desc += f"，今天第 {k + 1} 天"
+                desc += f"\n来源：国务院办公厅 {y} 年部分节假日安排"
+                add_item(f"cn-off-{dk.isoformat()}-{cur['name']}", dk,
+                         f"{cur['name']}假期", desc, "中国·法定节假日")
             i = j + 1
 
 
-def build_lunar(events, seen):
+def build_lunar():
     """节气 + 传统节日（依赖 lunar_python）"""
     from lunar_python import Solar
     d = START
     while d <= END:
-        # 2026-01-01 之前的节气/农历不受影响；逐日扫描
-        solar = Solar.fromYmd(d.year, d.month, d.day)
-        lunar = solar.getLunar()
-        # ---- 节气 ----
+        lunar = Solar.fromYmd(d.year, d.month, d.day).getLunar()
+        # 节气
         jq_name = lunar.getJieQi()
         if jq_name:
-            # 取精确交节时间：前一天往后顺推的下一个节气就是它
             prev = d - datetime.timedelta(days=1)
             nxt = Solar.fromYmd(prev.year, prev.month, prev.day).getLunar().getNextJieQi()
             ts = nxt.getSolar()
@@ -212,66 +250,113 @@ def build_lunar(events, seen):
             idx = JIEQI_ORDER.index(jq_name) + 1 if jq_name in JIEQI_ORDER else 0
             desc = (f"二十四节气 · {jq_name}（第 {idx} 个节气）\n{JIEQI_DESC.get(jq_name, '')}"
                     f"\n交节时间：{d.year}-{d.month:02d}-{d.day:02d} {tstr}（北京时间）")
-            add_event(events, seen, "jq", f"jq-{d.isoformat()}-{jq_name}",
-                      d, 1, f"节气 · {jq_name}", desc, "中国·二十四节气")
-        # ---- 传统节日 ----
+            add_item(f"jq-{d.isoformat()}-{jq_name}", d, jq_name, desc, "中国·二十四节气")
+        # 传统节日
         for f in list(lunar.getFestivals()) + list(lunar.getOtherFestivals()):
             if f in TRAD_FEST and f not in SKIP_TRAD_DUP:
                 cn, desc = TRAD_FEST[f]
                 lunar_s = f"{lunar.getYearInChinese()}年{lunar.getMonthInChinese()}月{lunar.getDayInChinese()}"
-                add_event(events, seen, "trad", f"trad-{d.isoformat()}-{f}",
-                          d, 1, cn, f"中国传统节日：{cn}\n农历：{lunar_s}\n{desc}", "中国·传统节日")
+                add_item(f"trad-{d.isoformat()}-{f}", d, cn,
+                         f"中国传统节日：{cn}\n农历：{lunar_s}\n{desc}", "中国·传统节日")
         d += datetime.timedelta(days=1)
 
 
-def build_cn_observances(events, seen):
+def build_cn_observances():
     for y in YEARS:
         for md, name, desc in CN_OBSERVANCES:
             m, dd = map(int, md.split("-"))
             d0 = datetime.date(int(y), m, dd)
-            add_event(events, seen, "cn-day", f"cn-day-{d0.isoformat()}-{name}",
-                      d0, 1, name, f"{desc}\n（{y}年{m}月{dd}日）", "中国·节日/纪念日")
+            add_item(f"cn-day-{d0.isoformat()}-{name}", d0, name,
+                     f"{desc}\n（{y} 年 {m} 月 {dd} 日）", "中国·节日/纪念日")
 
 
-def build_foreign(events, seen):
+def build_foreign():
     for y in YEARS:
+        y = int(y)
         for md, name, desc in FIXED_FOREIGN:
             m, dd = map(int, md.split("-"))
-            d0 = datetime.date(int(y), m, dd)
-            add_event(events, seen, "intl", f"intl-{d0.isoformat()}-{name}",
-                      d0, 1, name, f"国外知名节日：{name}\n{desc}", "国外·知名节日")
-        # 复活节（春分后第一个满月后的第一个星期日，匿名格里高利算法）
-        e = easter(int(y))
-        add_event(events, seen, "intl", f"intl-{e.isoformat()}-easter", e, 1, "复活节",
-                  "国外知名节日：复活节（Easter Sunday）\n西方基督教最重要的节日之一，日期为春分后第一个星期日（按教会历法计算）",
-                  "国外·知名节日")
-        # 母亲节：5 月第二个星期日
-        md = nth_weekday(int(y), 5, 6, 2)  # Sunday=6
-        add_event(events, seen, "intl", f"intl-{md.isoformat()}-mother", md, 1, "母亲节",
-                  "国外知名节日：母亲节（Mother's Day）\n5 月的第二个星期日（美国等多数国家）", "国外·知名节日")
-        # 父亲节：6 月第三个星期日
-        fd = nth_weekday(int(y), 6, 6, 3)
-        add_event(events, seen, "intl", f"intl-{fd.isoformat()}-father", fd, 1, "父亲节",
-                  "国外知名节日：父亲节（Father's Day）\n6 月的第三个星期日（美国等多数国家）", "国外·知名节日")
-        # 感恩节：11 月第四个星期四（美国）
-        tg = nth_weekday(int(y), 11, 3, 4)  # Thursday=3
-        add_event(events, seen, "intl", f"intl-{tg.isoformat()}-thanksgiving", tg, 1, "感恩节（美国）",
-                  "国外知名节日：感恩节（Thanksgiving）\n美国：11 月第四个星期四（加拿大为 10 月第二个星期一）",
-                  "国外·知名节日")
-        # 黑色星期五：感恩节次日
+            d0 = datetime.date(y, m, dd)
+            add_item(f"intl-{d0.isoformat()}-{name}", d0, name,
+                     f"国外知名节日：{name}\n{desc}", "国外·知名节日")
+        e = easter(y)
+        add_item(f"intl-{e.isoformat()}-easter", e, "复活节",
+                 "国外知名节日：复活节（Easter Sunday）\n西方基督教重要节日，日期为春分后第一个满月后的星期日",
+                 "国外·知名节日")
+        md = nth_weekday(y, 5, 6, 2)
+        add_item(f"intl-{md.isoformat()}-mother", md, "母亲节",
+                 "国外知名节日：母亲节（Mother's Day）\n5 月的第二个星期日（美国等多数国家）", "国外·知名节日")
+        fd = nth_weekday(y, 6, 6, 3)
+        add_item(f"intl-{fd.isoformat()}-father", fd, "父亲节",
+                 "国外知名节日：父亲节（Father's Day）\n6 月的第三个星期日（美国等多数国家）", "国外·知名节日")
+        tg = nth_weekday(y, 11, 3, 4)
+        add_item(f"intl-{tg.isoformat()}-thanksgiving", tg, "感恩节（美国）",
+                 "国外知名节日：感恩节（Thanksgiving）\n美国：11 月第四个星期四（加拿大为 10 月第二个星期一）",
+                 "国外·知名节日")
         bf = tg + datetime.timedelta(days=1)
-        add_event(events, seen, "intl", f"intl-{bf.isoformat()}-blackfriday", bf, 1, "黑色星期五",
-                  "国外知名节日：黑色星期五（Black Friday）\n感恩节次日，欧美年末购物季开始", "国外·知名节日")
+        add_item(f"intl-{bf.isoformat()}-blackfriday", bf, "黑色星期五",
+                 "国外知名节日：黑色星期五（Black Friday）\n感恩节次日，欧美年末购物季开始", "国外·知名节日")
+
+
+# ---------- 合并 & 输出 ----------
+
+def merge_by_day(items):
+    groups = {}
+    for it in items:
+        groups.setdefault(it["date"], []).append(it)
+    merged = []
+    for d in sorted(groups):
+        arr = groups[d]
+        arr.sort(key=lambda x: CAT_ORDER.index(x["cat"]))
+        parts = []
+        for x in arr:
+            s = x["summary"]
+            if s not in parts:
+                parts.append(s)
+        summary = " · ".join(parts)
+        if len(arr) == 1:
+            desc = arr[0]["desc"]
+        else:
+            desc = "\n\n".join(f"▍{x['summary']}\n{x['desc']}" for x in arr)
+        cats = []
+        for x in arr:
+            if x["cat"] not in cats:
+                cats.append(x["cat"])
+        merged.append({"date": d, "summary": summary, "desc": desc, "cats": cats, "n": len(arr)})
+    return merged
+
+
+def vevent(m):
+    d0 = m["date"]
+    d1 = d0 + datetime.timedelta(days=1)
+    uid = f"day-{d0.strftime('%Y%m%d')}@minis-holidays"
+    lines = [
+        "BEGIN:VEVENT",
+        f"UID:{uid}",
+        f"DTSTAMP:{STAMP}",
+        f"DTSTART;VALUE=DATE:{d0.strftime('%Y%m%d')}",
+        f"DTEND;VALUE=DATE:{d1.strftime('%Y%m%d')}",
+        f"SUMMARY:{ics_escape(m['summary'])}",
+        f"DESCRIPTION:{ics_escape(m['desc'])}",
+        f"CATEGORIES:{ics_escape(','.join(m['cats']))}",
+        "TRANSP:TRANSPARENT",
+        "END:VEVENT",
+    ]
+    return lines
+
+
+STAMP = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def main():
+    global STAMP
+    STAMP = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     ensure_cn_data()
-    events, seen = [], set()
-    build_cn_statutory(events, seen)
-    build_lunar(events, seen)
-    build_cn_observances(events, seen)
-    build_foreign(events, seen)
-    events.sort(key=lambda e: (e[0], e[2][4]))
+    build_birthdays()
+    build_cn_statutory()
+    build_lunar()
+    build_cn_observances()
+    build_foreign()
+    merged = merge_by_day(ITEMS)
 
     lines = [
         "BEGIN:VCALENDAR",
@@ -280,23 +365,28 @@ def main():
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
         "X-WR-CALNAME:国内外节假日",
-        "X-WR-CALDESC:中国法定节假日（含调休）、二十四节气、传统节日 ＋ 国外知名节日",
+        "X-WR-CALDESC:生日、二十四节气、中国法定节假日、中国传统节日、中国节日纪念日、国外知名节日（同一天合并显示）",
         "X-WR-TIMEZONE:Asia/Shanghai",
         "REFRESH-INTERVAL;VALUE=DURATION:PT12H",
         "X-PUBLISHED-TTL:PT12H",
     ]
-    for _, _, ev in events:
-        lines.extend(ev)
+    for m in merged:
+        lines.extend(vevent(m))
     lines.append("END:VCALENDAR")
     content = "\r\n".join(fold(l) for l in lines) + "\r\n"
     with open("holidays.ics", "w", encoding="utf-8", newline="") as f:
         f.write(content)
 
-    def count(cat):
-        return sum(1 for e in events if any(l == f"CATEGORIES:{cat}" for l in e[2]))
-    print(f"已生成 holidays.ics：{len(events)} 个事件，{len(content.encode('utf-8'))} 字节")
-    for c in ["中国·法定节假日", "中国·二十四节气", "中国·传统节日", "中国·节日/纪念日", "国外·知名节日"]:
-        print(f"  {c}: {count(c)}")
+    print(f"已生成 holidays.ics：{len(merged)} 天，{len(ITEMS)} 个条目，{len(content.encode('utf-8'))} 字节")
+    multi = [m for m in merged if m["n"] > 1]
+    print(f"其中合并了多条目日期：{len(multi)} 天")
+    print("---- 合并示例（含生日） ----")
+    for m in merged:
+        if "生日" in m["summary"]:
+            print(m["date"], "|", m["summary"])
+    print("---- 前 25 个多条目合并 ----")
+    for m in multi[:25]:
+        print(m["date"], "|", m["summary"])
 
 
 if __name__ == "__main__":
